@@ -1,5 +1,8 @@
 name: Mac installer
-on: [push, workflow_dispatch]
+on:
+  push:
+    paths-ignore: ['tape-tune/**', '.github/workflows/tape-tune.yml', '.github/workflows/mac.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
