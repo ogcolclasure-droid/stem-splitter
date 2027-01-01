@@ -1,0 +1,34 @@
+name: Mac installer
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-14
+    env:
+      ORT: 1.24.4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get JUCE and ONNX Runtime
+        run: |
+          git clone --depth 1 -b 7.0.12 https://github.com/juce-framework/JUCE JUCE
+          curl -fsSL "https://github.com/microsoft/onnxruntime/releases/download/v$ORT/onnxruntime-osx-arm64-$ORT.tgz" | tar xz
+          mkdir -p runtime
+          cp "onnxruntime-osx-arm64-$ORT/lib/libonnxruntime.$ORT.dylib" runtime/libonnxruntime.dylib
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 -DORT_RUNTIME="$PWD/runtime"
+          cmake --build build --target StemSplitter_VST3 --parallel
+      - name: Make the dmg
+        run: |
+          mkdir dmg
+          cp -R "build/StemSplitter_artefacts/Release/VST3/Stem Splitter.vst3" dmg/
+          cp "README.txt" dmg/
+          ln -s /Library/Audio/Plug-Ins/VST3 "dmg/Drag plugin here"
+          codesign --verify --deep "dmg/Stem Splitter.vst3"
+          hdiutil create -volname "Stem Splitter" -srcfolder dmg -ov -format UDZO "Stem-Splitter-Mac.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Stem-Splitter-Mac
+          path: Stem-Splitter-Mac.dmg
