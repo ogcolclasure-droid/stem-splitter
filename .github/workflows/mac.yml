@@ -38,5 +38,17 @@ jobs:
           hdiutil create -volname "Stem Splitter" -srcfolder dmg -ov -format UDZO "Stem-Splitter-Mac.dmg"
       - uses: actions/upload-artifact@v4
         with:
-          name: Stem-Splitter-Mac-${{ matrix.os }}
+          name: Stem-Splitter-Mac
           path: Stem-Splitter-Mac.dmg
+      # The real build is for Apple chips and can't run on this Intel Mac, so test an Intel copy of the same code.
+      - name: Test an Intel copy with pluginval
+        timeout-minutes: 15
+        run: |
+          cmake -S . -B buildtest -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=x86_64
+          cmake --build buildtest --target StemSplitter_VST3 --parallel
+          codesign --force --deep -s - "buildtest/StemSplitter_artefacts/Release/VST3/Stem Splitter.vst3"
+          mkdir -p ~/Library/Audio/Plug-Ins/VST3
+          cp -R "buildtest/StemSplitter_artefacts/Release/VST3/Stem Splitter.vst3" ~/Library/Audio/Plug-Ins/VST3/
+          curl -fsSLo pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -q pv.zip
+          pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate-in-process --validate "$HOME/Library/Audio/Plug-Ins/VST3/Stem Splitter.vst3"
