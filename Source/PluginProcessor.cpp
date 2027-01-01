@@ -54,8 +54,82 @@ StemSplitterProcessor::StemSplitterProcessor()
 
 StemSplitterProcessor::~StemSplitterProcessor()
 {
-    // The model can't be interrupted in the middle of a chunk, so wait for it rather than kill it.
+    cancelSplit();
     stopThread (-1);
+}
+
+void StemSplitterProcessor::cancelSplit()
+{
+    signalThreadShouldExit();
+    const juce::ScopedLock l (workerLock);
+    if (worker != nullptr) worker->kill();
+}
+
+static juce::File logFile()
+{
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Stem Splitter").getChildFile ("log.txt");
+}
+static void writeLog (const juce::String& s)
+{
+    logFile().getParentDirectory().createDirectory();
+    logFile().appendText (juce::Time::getCurrentTime().toString (true, true) + "  " + s + "\n");
+}
+
+static juce::File workerProgram()
+{
+   #if JUCE_WINDOWS
+    return StemSplitterProcessor::runtimeLibrary().getSiblingFile ("StemWorker.exe");
+   #else
+    return StemSplitterProcessor::runtimeLibrary().getSiblingFile ("StemWorker");
+   #endif
+}
+
+// The AI engine runs as its own program, so it can't clash with the host or take it down.
+juce::Result StemSplitterProcessor::splitOutsideHost (const juce::File& model, const juce::File& file, const juce::File& dir, bool gpu, const ProgressFn& report)
+{
+    const double overlap = best.load() ? 0.5 : 0.25;
+    const auto program = workerProgram();
+    if (! program.existsAsFile())
+        return Separator::run (runtimeLibrary(), model, file, dir, overlap, gpu, report, writeLog);
+
+    for (bool useGpu = gpu;; useGpu = false)
+    {
+        juce::ChildProcess* p = nullptr;
+        {
+            const juce::ScopedLock l (workerLock);
+            if (threadShouldExit()) return juce::Result::fail ("Cancelled");
+            worker = std::make_unique<juce::ChildProcess>();
+            p = worker.get();
+            if (! p->start ({ program.getFullPathName(), runtimeLibrary().getFullPathName(), model.getFullPathName(), file.getFullPathName(),
+                              dir.getFullPathName(), juce::String (overlap), useGpu ? "gpu" : "cpu" }, juce::ChildProcess::wantStdOut))
+            {
+                worker.reset();
+                writeLog ("StemWorker couldn't start");
+                return juce::Result::fail ("Couldn't start StemWorker. Your antivirus may have blocked or removed it.");
+            }
+        }
+        juce::MemoryOutputStream line;
+        juce::String answer;
+        char c = 0;
+        while (p->readProcessOutput (&c, 1) == 1)
+        {
+            if (c == '\r') continue;
+            if (c != '\n') { line.writeByte (c); continue; }
+            const auto s = line.toUTF8();
+            line.reset();
+            if (s.startsWith ("P ")) report (s.substring (2).getDoubleValue(), s.fromFirstOccurrenceOf ("|", false, false));
+            else if (s.startsWith ("L ")) writeLog (s.substring (2));
+            else if (s.startsWith ("R ")) answer = s.substring (2).replace ("\\n", "\n");
+        }
+        p->waitForProcessToFinish (5000);
+        const auto code = (int) p->getExitCode();
+        { const juce::ScopedLock l (workerLock); worker.reset(); }
+        if (threadShouldExit()) return juce::Result::fail ("Cancelled");
+        if (answer == "ok") return juce::Result::ok();
+        if (answer.isNotEmpty()) return juce::Result::fail (answer);
+        writeLog ("StemWorker stopped without an answer, code " + juce::String::toHexString (code));
+        if (! useGpu) return juce::Result::fail ("The splitter stopped unexpectedly (code " + juce::String::toHexString (code) + "). Details are in " + logFile().getFullPathName());
+    }
 }
 
 void StemSplitterProcessor::resetMix()
@@ -116,17 +190,15 @@ void StemSplitterProcessor::run()
     if (! ModelStore::isInstalled (model)) result = ModelStore::install (model, report);
     if (result)
     {
-        report (0.0, "Loading model");
-        Separator sep;
-        result = sep.load (runtimeLibrary(), ModelStore::fileFor (model), where != cpu);
-        if (result && threadShouldExit()) result = juce::Result::fail ("Cancelled");
-        if (result)
         {
             auto name = juce::File::createLegalFileName (file.getFileNameWithoutExtension()).trim().substring (0, 80).trim();
             if (name.isEmpty()) name = "Song";
             dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Stem Splitter")
                       .getChildFile (name).getNonexistentSibling (true);
-            result = sep.separate (file, dir, best.load() ? 0.5 : 0.25, report);
+            logFile().deleteFile();
+            writeLog ("Stem Splitter 1.1, " + juce::SystemStats::getOperatingSystemName() + ", " + juce::SystemStats::getCpuModel()
+                      + ", " + juce::String (juce::SystemStats::getMemorySizeInMegabytes()) + " MB memory, model " + model.name);
+            result = splitOutsideHost (ModelStore::fileFor (model), file, dir, where != cpu, report);
             if (! result) dir.deleteRecursively();   // a folder this run created
         }
     }

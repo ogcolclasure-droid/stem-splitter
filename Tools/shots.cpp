@@ -42,7 +42,7 @@ int main (int, char** argv)
         p.startSplit(); other.startSplit();
         std::cout << "second copy: " << other.getError() << std::endl;
         while (p.isBusy() && ! p.getStage().startsWith ("Splitting, about")) wait (10);
-        juce::File shot ("/home/claude/stem/shots/busy.png"); shot.deleteFile();
+        juce::File shot = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("busy.png"); shot.deleteFile();
         { juce::FileOutputStream os (shot); juce::PNGImageFormat().writeImageToStream (e->createComponentSnapshot (e->getLocalBounds()), os); }
         p.cancelSplit(); while (p.isBusy()) wait (20); report ("after cancel");
         for (int k = 0; k < 2; ++k) { p.startSplit(); while (p.isBusy()) wait (20); report ("after split"); }

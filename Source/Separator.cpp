@@ -236,20 +236,21 @@ juce::File Separator::stemFile (const juce::File& dir, int i)
     return dir.getChildFile (dir.getFileName() + " - " + kStems[i].label + ".wav");
 }
 
-juce::Result Separator::load (const juce::File& lib, const juce::File& model, bool gpu)
+juce::Result Separator::load (const juce::File& lib, const juce::File& model, bool gpu, bool simpleGraph)
 {
     juce::String error;
     if (loadRuntime (lib, error) == nullptr) return juce::Result::fail (error);
     try
     {
         Ort::SessionOptions o;
-        o.SetGraphOptimizationLevel (GraphOptimizationLevel::ORT_ENABLE_ALL);
+        o.SetGraphOptimizationLevel (simpleGraph ? GraphOptimizationLevel::ORT_ENABLE_BASIC : GraphOptimizationLevel::ORT_ENABLE_ALL);
         o.SetExecutionMode (ExecutionMode::ORT_SEQUENTIAL);
         o.SetIntraOpNumThreads (juce::jmax (1, juce::SystemStats::getNumPhysicalCpus() - 1));
         if (gpu)
         {
             o.DisableMemPattern();
-            o.AppendExecutionProvider ("DML", { { "performance_preference", "high_performance" },
+            if (simpleGraph) o.AppendExecutionProvider ("DML", { { "device_id", "0" } });   // the older way in, for older systems
+            else o.AppendExecutionProvider ("DML", { { "performance_preference", "high_performance" },
                                                 { "device_filter", "gpu" } });
         }
        #if JUCE_WINDOWS
@@ -286,9 +287,35 @@ juce::Result Separator::load (const juce::File& lib, const juce::File& model, bo
     {
         impl->session.reset();
         return juce::Result::fail ((gpu ? "The graphics card couldn't start the model. Try another \"Run on\" setting.\n"
-                                        : "Couldn't start the model.\n") + juce::String (e.what()).substring (0, 240));
+                                        : "Couldn't start the model.\n") + juce::String (e.what()).substring (0, 600));
     }
     return juce::Result::ok();
+}
+
+juce::Result Separator::run (const juce::File& lib, const juce::File& model, const juce::File& song, const juce::File& outDir,
+                             double overlap, bool gpu, const ProgressFn& progress, const std::function<void (const juce::String&)>& log)
+{
+    struct Try { bool gpu, simple; const char* name; };
+    std::vector<Try> tries;
+    if (gpu) { tries.push_back ({ true, false, "graphics card" }); tries.push_back ({ true, true, "graphics card, simple mode" }); }
+    tries.push_back ({ false, false, "processor" });
+
+    auto result = juce::Result::ok();
+    for (auto& t : tries)
+    {
+        const bool fallback = gpu && ! t.gpu;
+        const auto tell = [&] (double f, const juce::String& s) { return progress (f, fallback ? s + " (on processor)" : s); };
+        if (! tell (0.0, "Loading model")) return juce::Result::fail ("Cancelled");
+        log (juce::String ("Trying ") + t.name);
+        Separator s;
+        result = s.load (lib, model, t.gpu, t.simple);
+        const bool loaded = result.wasOk();
+        if (loaded) { log ("Model started"); result = s.separate (song, outDir, overlap, tell); }
+        log (result ? juce::String ("Finished") : result.getErrorMessage());
+        if (result || result.getErrorMessage() == "Cancelled" || result.getErrorMessage().startsWith ("Couldn't read")) return result;
+        if (loaded && t.gpu && ! t.simple) log ("Skipping to the next option");
+    }
+    return result;
 }
 
 juce::Result Separator::separate (const juce::File& song, const juce::File& outDir,

@@ -25,7 +25,7 @@ public:
     //== called from the interface
     void setSong (const juce::File&);
     void startSplit();
-    void cancelSplit()                       { signalThreadShouldExit(); }
+    void cancelSplit();
     bool isBusy() const                      { return busy.load(); }
     juce::File getSong() const               { const juce::ScopedLock l (infoLock); return song; }
     juce::String getStage() const            { const juce::ScopedLock l (infoLock); return stage; }
@@ -64,6 +64,9 @@ public:
 
 private:
     void run() override;
+    juce::Result splitOutsideHost (const juce::File& model, const juce::File& song, const juce::File& dir, bool gpu, const ProgressFn&);
+    juce::CriticalSection workerLock;
+    std::unique_ptr<juce::ChildProcess> worker;
     void setStems (std::shared_ptr<StemSet>);
     void resetMix();
 

@@ -20,9 +20,14 @@ USE
    Stems are saved in Documents\Stem Splitter as 32-bit WAV at 44.1 kHz.
 
 IF IT FAILS
-- Graphics error: change "Run on" to the older card or Processor setting.
-- "Couldn't load stemsplitter_onnxruntime.dll": install Microsoft's Visual C++
-  x64 runtime from https://aka.ms/vs/17/release/vc_redist.x64.exe
+- If the graphics card can't run it, it switches to your processor by itself.
+  That is much slower. Set quality to "Faster" to cut the wait.
+- Details of the last split are in Documents\Stem Splitter\log.txt.
+- If it says StemWorker couldn't start, your antivirus may have blocked it.
+
+UPDATING
+Close FL Studio, then replace the old "Stem Splitter.vst3" folder.
+The model you already downloaded is kept.
 
 MODEL
 BS-RoFormer SW. Its makers never gave it a clear license, so keep this private

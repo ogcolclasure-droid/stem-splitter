@@ -39,11 +39,16 @@ public:
     Separator();
     ~Separator();
 
-    juce::Result load (const juce::File& runtimeLibrary, const juce::File& model, bool useGpu);
+    juce::Result load (const juce::File& runtimeLibrary, const juce::File& model, bool useGpu, bool simpleGraph = false);
 
     // Writes one 32-bit float WAV per stem into outDir.
     juce::Result separate (const juce::File& song, const juce::File& outDir,
                            double overlap, const ProgressFn&);
+
+    // Loads and splits. If the graphics card fails at any point, carries on with the processor.
+    static juce::Result run (const juce::File& runtimeLibrary, const juce::File& model, const juce::File& song,
+                             const juce::File& outDir, double overlap, bool useGpu, const ProgressFn&,
+                             const std::function<void (const juce::String&)>& log);
 
     static juce::File stemFile (const juce::File& outDir, int stemIndex);
     static void registerFormats (juce::AudioFormatManager&);
