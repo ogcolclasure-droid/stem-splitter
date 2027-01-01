@@ -34,10 +34,19 @@ jobs:
         with:
           name: Tape-Tune-Mac
           path: tape-tune/Tape-Tune-Mac.dmg
-      - name: Load the finished plugin and run a voice through it
-        timeout-minutes: 4
+      - name: Test with pluginval
+        timeout-minutes: 6
         run: |
-          hdiutil attach Tape-Tune-Mac.dmg -mountpoint /tmp/tt
+          mkdir -p ~/Library/Audio/Plug-Ins/VST3
+          cp -R "dmg/Tape Tune.vst3" ~/Library/Audio/Plug-Ins/VST3/
+          curl -fsSLo pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -q pv.zip
+          pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate-in-process --validate "$HOME/Library/Audio/Plug-Ins/VST3/Tape Tune.vst3"
+      - name: Load the finished plugin and run a voice through it
+        if: always()
+        timeout-minutes: 5
+        run: |
           C=build/check_artefacts/Release/check
-          "$C" host "/tmp/tt/Tape Tune.vst3"
-          mkdir out && "$C" "$PWD/Tools/test-voice.wav" "$PWD/out"
+          mkdir -p out
+          "$C" "$PWD/Tools/test-voice.wav" "$PWD/out" || lldb --batch -o run -k "bt 40" -k quit -- "$C" "$PWD/Tools/test-voice.wav" "$PWD/out"
+          "$C" host "$HOME/Library/Audio/Plug-Ins/VST3/Tape Tune.vst3" || lldb --batch -o run -k "bt 40" -k quit -- "$C" host "$HOME/Library/Audio/Plug-Ins/VST3/Tape Tune.vst3"
